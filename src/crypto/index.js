@@ -7,18 +7,40 @@
  */
 
 const { logger } = require('../logger');
-var jwt = require('jsonwebtoken');
-
+const jwt = require('jsonwebtoken');
 
 const secret = process.env.SECRET;
 const options = {
-  algorithm: process.env.ALGORITHM || 'HS256',
+  // An explicit allow-list, not the single "algorithm" option: that one is only a default
+  // for signing and jsonwebtoken still accepts any algorithm the token itself names.
+  algorithms: [process.env.ALGORITHM || 'HS256'],
   audience: process.env.AUDIENCE || '',
-  issuer: process.env.ISSUER || '',
-  ignoreExpiration: 'true'
+  issuer: process.env.ISSUER || ''
 };
 const userIdClaim = process.env.USER_ID_CLAIM || 'user_id';
+const tokenTypeClaim = process.env.TOKEN_TYPE_CLAIM || 'token_type';
+const accessTokenType = process.env.ACCESS_TOKEN_TYPE || 'access';
 
+/**
+ * Decodes and verifies a token, returning its payload only if the signature and expiry are
+ * valid and it is an access token: Taiga's refresh tokens are signed with the same key, and
+ * must not themselves open a connection here.
+ * @param token
+ * @return {object|null}
+ */
+const decodeAccessToken = token => {
+  if (!token) {
+    return null;
+  }
+
+  try {
+    const payload = jwt.verify(token, secret, options);
+    return payload[tokenTypeClaim] === accessTokenType ? payload : null;
+  } catch (err) {
+    logger.error(`crypto: ${err.name}: ${err.message}`);
+    return null;
+  }
+};
 
 /**
  * Getting user Id from a JWT Token
@@ -26,35 +48,15 @@ const userIdClaim = process.env.USER_ID_CLAIM || 'user_id';
  * @return {*}
  */
 const getUserId = token => {
-  try {
-    const payload = jwt.verify(token, secret, options);
-    return payload[userIdClaim];
-  } catch (err) {
-    logger.error(`crypto: ${JSON.stringify(err)}`);
-  }
-  return null;
+  const payload = decodeAccessToken(token);
+  return payload ? payload[userIdClaim] : null;
 };
-
 
 /**
  * Verify a JWT token
  * @param token
  * @return {boolean}
  */
-const verify = token => {
-  if (!token) {
-    return false;
-  }
-
-  try {
-    jwt.verify(token, secret, options);
-    return true;
-  } catch (err) {
-    logger.error(`crypto: ${JSON.stringify(err)}`);
-  }
-
-  return false;
-};
-
+const verify = token => decodeAccessToken(token) !== null;
 
 module.exports = { getUserId, verify };

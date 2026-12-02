@@ -10,7 +10,8 @@ const { randomUUID } = require("crypto");
 
 const { SubscriptionManager } = require("../rabbitmq");
 const { logger } = require("../logger");
-const { getUserId, verify } = require("../crypto");
+const { verify } = require("../crypto");
+const { resolveRoutingKey } = require("../authorisation");
 
 let clients = {};
 
@@ -25,6 +26,9 @@ class Client {
   constructor(ws) {
     this.ws = ws;
     this.id = randomUUID();
+    // Each client's own subscribe/unsubscribe requests are handled one at a time, in order,
+    // so a permission check in flight is never raced by a later request from the same client.
+    this.pending = Promise.resolve();
     this.handleEvents();
   }
 
@@ -61,30 +65,50 @@ class Client {
     try {
       msg = JSON.parse(message);
     } catch {
-      logger.error(`Error parsing message: ${message}`);
+      logger.error("Error parsing message");
       return null;
     }
 
     if (msg.cmd === "ping") {
-      logger.debug(`PING: ${message}`);
+      logger.debug("PING");
       return this.sendPong();
-    } else {
-      logger.info(`${msg.cmd}: ${message}`);
-      if (msg.cmd === "auth" && msg.data) {
-        return this.authUser(msg.data);
-      } else if (msg.cmd === "subscribe" && msg.routing_key) {
-        if (this.auth && msg.routing_key.indexOf("live_notifications") === 0) {
-          const userId = getUserId(this.auth.token);
-          if (userId) {
-            return this.addSubscription(`live_notifications.${userId}`);
-          }
-        } else {
-          return this.addSubscription(msg.routing_key, msg.options);
-        }
-      } else if (msg.cmd === "unsubscribe" && msg.routing_key) {
-        return this.removeSubscription(msg.routing_key);
-      }
     }
+
+    // Never log the raw message: the "auth" command carries the user's token.
+    logger.info(`${msg.cmd}${typeof msg.routing_key === "string" ? `: ${msg.routing_key}` : ""}`);
+
+    if (msg.cmd === "auth" && msg.data) {
+      return this.authUser(msg.data);
+    } else if (msg.cmd === "subscribe" && typeof msg.routing_key === "string" && this.auth) {
+      return this.enqueue(() => this.subscribeTo(msg.routing_key, msg.options));
+    } else if (msg.cmd === "unsubscribe" && typeof msg.routing_key === "string") {
+      return this.enqueue(() => this.removeSubscription(msg.routing_key));
+    }
+  }
+
+  /**
+   * Runs a subscribe/unsubscribe step after this client's earlier ones have settled.
+   * @param task
+   * @return {Promise}
+   */
+  enqueue(task) {
+    this.pending = this.pending.then(task).catch(error => logger.error(error.stack));
+    return this.pending;
+  }
+
+  /**
+   * Resolves the requested routing key against this client's own access, then subscribes.
+   * @param requestedKey
+   * @param options
+   * @return {Promise<*>}
+   */
+  async subscribeTo(requestedKey, options) {
+    const routingKey = await resolveRoutingKey(this.auth.token, requestedKey);
+    if (!routingKey) {
+      logger.warn(`subscribe refused: ${requestedKey}`);
+      return;
+    }
+    return this.addSubscription(routingKey, options);
   }
 
   /**

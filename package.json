@@ -20,7 +20,8 @@
   },
   "scripts": {
     "start:dev": "NODE_ENV=development node --watch ./src/index.js",
-    "start:production": "NODE_ENV=production node ./src/index.js"
+    "start:production": "NODE_ENV=production node ./src/index.js",
+    "test": "node --test"
   },
   "dependencies": {
     "amqplib": "^2.4.3",
