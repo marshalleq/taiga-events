@@ -24,4 +24,4 @@ chown -R taiga:taiga /taiga-events
 
 # Start node process
 echo Starting Taiga events
-exec su-exec taiga npm run start:production
+exec su-exec taiga env NODE_ENV=production node ./src/index.js

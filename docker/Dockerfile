@@ -4,21 +4,24 @@
 #
 # Copyright (c) 2021-present Kaleidos INC
 
-FROM node:16-alpine
-LABEL maintainer="support@taiga.io"
+FROM node:24-alpine
+LABEL org.opencontainers.image.source="https://github.com/marshalleq/taiga-events"
 
-COPY . /taiga-events
 WORKDIR /taiga-events
+COPY package.json package-lock.json ./
 
 # grab su-exec for easy step-down from root
 # https://github.com/ncopa/su-exec
+RUN set -eux; \
+    apk upgrade --no-cache; \
+    apk add --no-cache gettext su-exec; \
+    npm ci --omit=dev; \
+    # npm is only needed to install the dependencies, and bundles packages of its own
+    rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /opt/yarn* /usr/local/bin/yarn* /root/.npm
+
+COPY . .
 
 RUN set -eux; \
-    apk update; \
-    apk add --no-cache \
-       gettext \
-       su-exec; \
-    npm install; \
     chmod +x docker/entrypoint.sh; \
     addgroup -g 99 -S taiga; \
     adduser -u 99 -S -D -G taiga -H -h /taiga-events -s /bin/sh taiga; \
