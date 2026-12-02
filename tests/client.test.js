@@ -42,6 +42,23 @@ test("a connection is closed once its token's own expiry passes, even if it stay
   assert.equal(closed, true, "still open after the token expired");
 });
 
+test("re-authenticating as a different user closes the connection instead of swapping identity", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+
+  const ws = fakeSocket();
+  createClient(ws);
+  const first = sign({ user_id: 7, exp: Math.floor(Date.now() / 1000) + 3600 });
+  ws.emit("message", JSON.stringify({ cmd: "auth", data: { token: first, sessionId: "s" } }));
+
+  let closed = false;
+  ws.on("close", () => (closed = true));
+
+  const second = sign({ user_id: 99, exp: Math.floor(Date.now() / 1000) + 3600 });
+  ws.emit("message", JSON.stringify({ cmd: "auth", data: { token: second, sessionId: "s" } }));
+
+  assert.equal(closed, true);
+});
+
 test("re-authenticating replaces the earlier expiry, not adds to it", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
 

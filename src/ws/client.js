@@ -10,7 +10,7 @@ const { randomUUID } = require("crypto");
 
 const { SubscriptionManager } = require("../rabbitmq");
 const { logger } = require("../logger");
-const { verify, getExpiry } = require("../crypto");
+const { verify, getExpiry, getUserId } = require("../crypto");
 const { resolveRoutingKey } = require("../authorisation");
 
 let clients = {};
@@ -114,12 +114,19 @@ class Client {
   /**
    * Auth user. Schedules this connection to close once the token's own expiry passes, so a
    * subscription made while the token was valid cannot outlive it just by staying connected.
-   * A new "auth" call replaces the pending close with one for its own token.
+   * A later "auth" call for the same user (a token refresh) replaces the pending close with
+   * one for its own token. A later "auth" call for a DIFFERENT user closes the connection
+   * instead of swapping identity on it: this connection's existing subscriptions were checked
+   * against the first user, and must not go on delivering to whoever authenticates next.
    * @param auth
    * @return {{sessionId}|{token}|*}
    */
   authUser(auth) {
     if (auth.token && auth.sessionId && verify(auth.token)) {
+      if (this.auth && getUserId(auth.token) !== getUserId(this.auth.token)) {
+        logger.warn(`ws-connection-close: ${this.id} (re-authenticated as a different user)`);
+        return this.ws.close();
+      }
       this.auth = auth;
       clearTimeout(this.expiryTimer);
       const msUntilExpiry = getExpiry(auth.token) * 1000 - Date.now();
