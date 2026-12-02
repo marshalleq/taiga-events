@@ -53,10 +53,20 @@ const getUserId = token => {
 };
 
 /**
+ * The token's own expiry, in epoch seconds, or null if it is not a valid access token.
+ * @param token
+ * @return {number|null}
+ */
+const getExpiry = token => {
+  const payload = decodeAccessToken(token);
+  return payload ? payload.exp : null;
+};
+
+/**
  * Verify a JWT token
  * @param token
  * @return {boolean}
  */
 const verify = token => decodeAccessToken(token) !== null;
 
-module.exports = { getUserId, verify };
+module.exports = { getUserId, verify, getExpiry };

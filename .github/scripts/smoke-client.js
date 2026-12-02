@@ -28,7 +28,8 @@ const connectAndAuth = async token => {
   if (health.status !== 200) fail(`health check returned ${health.status}`);
 
   const userId = 7;
-  const token = jwt.sign({ user_id: userId, token_type: "access" }, process.env.SECRET, { algorithm: "HS256" });
+  // Real Taiga access tokens always carry exp; matches ACCESS_TOKEN_LIFETIME.
+  const token = jwt.sign({ user_id: userId, token_type: "access" }, process.env.SECRET, { algorithm: "HS256", expiresIn: "1h" });
   const { ws, received } = await connectAndAuth(token);
 
   const viewableKey = "changes.project.1.userstories";
