@@ -17,6 +17,11 @@ if [ -z "$TAIGA_EVENTS_RABBITMQ_HOST" ]; then
   export TAIGA_EVENTS_RABBITMQ_HOST=taiga-events-rabbitmq
 fi
 
+if [ -z "$TAIGA_API_URL" ]; then
+  echo "TAIGA_API_URL is not set. It must point at taiga-back, e.g. http://taiga-back:8000, so this service can check project permissions before subscribing a client." >&2
+  exit 1
+fi
+
 envsubst < /taiga-events/docker/env.template \
          > /taiga-events/.env
 
