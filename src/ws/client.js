@@ -6,7 +6,7 @@
  * Copyright (c) 2021-present Kaleidos INC
  */
 
-const { v4 } = require("uuid");
+const { randomUUID } = require("crypto");
 
 const { SubscriptionManager } = require("../rabbitmq");
 const { logger } = require("../logger");
@@ -24,7 +24,7 @@ class Client {
    */
   constructor(ws) {
     this.ws = ws;
-    this.id = v4();
+    this.id = randomUUID();
     this.handleEvents();
   }
 

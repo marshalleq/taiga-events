@@ -1,0 +1,77 @@
+name: CI
+
+run-name: CI - ${{ github.event.pull_request.title || github.ref_name }}
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    # Weekly rebuild so that base image fixes are picked up and published.
+    - cron: '17 3 * * 0'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # Keep the job name "ci" stable: branch protection refers to it.
+  ci:
+    name: ci
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Lint workflow files
+        run: docker run --rm -v "$PWD":/repo -w /repo rhysd/actionlint:1.7.7
+
+      - name: Build image
+        run: docker build --pull --no-cache -f docker/Dockerfile -t app:ci .
+
+      - name: Smoke test
+        run: .github/scripts/smoke-test.sh app:ci
+
+      - name: Fail on high or critical vulnerabilities that have a fix
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          image: app:ci
+          fail-build: true
+          severity-cutoff: high
+          only-fixed: true
+          output-format: table
+
+      - name: Keep the tested image for publishing
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: docker save app:ci | gzip > image.tar.gz
+
+      - uses: actions/upload-artifact@v7
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        with:
+          name: image
+          path: image.tar.gz
+          retention-days: 1
+
+  # Publishes exactly the image that passed. Runs no third-party actions next to the write token.
+  publish:
+    needs: ci
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: image
+      - name: Publish to ghcr.io
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE: ghcr.io/${{ github.repository }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          gunzip -c image.tar.gz | docker load
+          for tag in latest "sha-${GITHUB_SHA::7}"; do
+            docker tag app:ci "$IMAGE:$tag"
+            docker push "$IMAGE:$tag"
+          done

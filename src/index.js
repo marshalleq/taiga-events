@@ -9,9 +9,9 @@
 /**
  * Configuration loading from .env
  */
-require("dotenv").config();
+require("dotenv").config({ quiet: true });
 
-const { Server } = require("ws");
+const { WebSocketServer } = require("ws");
 const { createServer } = require("http");
 const { httpEndoscope, endoscopeInstance } = require("endoscope");
 
@@ -26,7 +26,7 @@ const serverConfig = {
 /**
  * WS server initializations
  */
-const wss = new Server(serverConfig, () => {
+const wss = new WebSocketServer(serverConfig, () => {
   logger.info("WS server is started");
 });
 
